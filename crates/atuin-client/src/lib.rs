@@ -3,6 +3,7 @@
 #[macro_use]
 extern crate tracing;
 
+pub mod api_url;
 #[cfg(feature = "sync")]
 pub mod api_client;
 #[cfg(feature = "sync")]
