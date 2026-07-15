@@ -19,7 +19,7 @@ pub async fn run(settings: &Settings) -> Result<()> {
     } else {
         println!("Found CLI session but no Hub session. Logging in to Hub first...");
 
-        let session = atuin_client::hub::HubAuthSession::start(hub_address.as_ref()).await?;
+        let session = atuin_client::hub::HubAuthSession::start(hub_address.as_url()).await?;
         println!("Open this URL to authenticate with Atuin Hub:");
         println!("{}", session.auth_url);
 
@@ -34,7 +34,7 @@ pub async fn run(settings: &Settings) -> Result<()> {
         println!("Hub authentication complete.");
     }
 
-    atuin_client::hub::link_account(hub_address.as_ref(), &cli_token).await?;
+    atuin_client::hub::link_account(hub_address.as_url(), &cli_token).await?;
     println!("Successfully linked CLI account to Hub.");
 
     Ok(())
