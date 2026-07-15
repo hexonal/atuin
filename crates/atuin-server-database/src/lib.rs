@@ -45,12 +45,10 @@ pub struct DbSettings {
 
 impl DbSettings {
     pub fn db_type(&self) -> DbType {
-        if self.db_uri.starts_with("postgres://") || self.db_uri.starts_with("postgresql://") {
-            DbType::Postgres
-        } else if self.db_uri.starts_with("sqlite:") {
-            DbType::Sqlite
-        } else {
-            DbType::Unknown
+        match url::Url::parse(&self.db_uri).ok().as_ref().map(|u| u.scheme()) {
+            Some("postgres" | "postgresql") => DbType::Postgres,
+            Some("sqlite") => DbType::Sqlite,
+            _ => DbType::Unknown,
         }
     }
 }
@@ -112,4 +110,27 @@ pub trait Database: Sized + Clone + Send + Sync + 'static {
 
     // Return the tail record ID for each store, so (HostID, Tag, TailRecordID)
     async fn status(&self, user: &User) -> DbResult<RecordStatus>;
+}
+
+#[cfg(test)]
+mod db_type_tests {
+    use super::*;
+
+    fn settings(uri: &str) -> DbSettings {
+        DbSettings { db_uri: uri.to_string(), read_db_uri: None }
+    }
+
+    #[test]
+    fn detects_postgres_and_sqlite() {
+        assert_eq!(settings("postgres://u@h/db").db_type(), DbType::Postgres);
+        assert_eq!(settings("postgresql://u@h/db").db_type(), DbType::Postgres);
+        assert_eq!(settings("sqlite:///tmp/x.db").db_type(), DbType::Sqlite);
+        assert_eq!(settings("sqlite::memory:").db_type(), DbType::Sqlite);
+    }
+
+    #[test]
+    fn unknown_scheme_is_unknown() {
+        assert_eq!(settings("mysql://u@h/db").db_type(), DbType::Unknown);
+        assert_eq!(settings("not a url").db_type(), DbType::Unknown);
+    }
 }
