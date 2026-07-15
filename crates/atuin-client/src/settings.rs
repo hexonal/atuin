@@ -15,6 +15,7 @@ use serde_with::DeserializeFromStr;
 use std::{collections::HashMap, io::prelude::*, path::PathBuf, str::FromStr, sync::OnceLock};
 use time::{OffsetDateTime, UtcOffset, format_description::FormatItem, macros::format_description};
 use tokio::sync::OnceCell;
+use url::Url;
 
 static EXAMPLE_CONFIG: &str = include_str!("../config.toml");
 
@@ -28,9 +29,7 @@ pub(crate) mod meta;
 mod scripts;
 pub mod watcher;
 
-#[derive(derive_more::AsRef)]
-#[as_ref(str)]
-pub struct HubEndpoint(String);
+pub struct HubEndpoint(Url);
 
 /// Default sync address for Atuin's hosted service
 pub const DEFAULT_SYNC_ADDRESS: &str = "https://api.atuin.sh";
@@ -38,9 +37,16 @@ pub const DEFAULT_SYNC_ADDRESS: &str = "https://api.atuin.sh";
 /// Default Hub web/API endpoint for Atuin's hosted service
 pub const DEFAULT_HUB_ENDPOINT: &str = "https://hub.atuin.sh";
 
+impl HubEndpoint {
+    /// The Hub base URL this endpoint points at.
+    pub fn as_url(&self) -> &Url {
+        &self.0
+    }
+}
+
 impl Default for HubEndpoint {
     fn default() -> Self {
-        HubEndpoint(DEFAULT_HUB_ENDPOINT.to_string())
+        HubEndpoint(Url::parse(DEFAULT_HUB_ENDPOINT).expect("DEFAULT_HUB_ENDPOINT is a valid URL"))
     }
 }
 
@@ -649,7 +655,7 @@ pub struct Ai {
 
     /// The address of the Atuin AI endpoint. Used for AI features like command generation.
     /// Only necessary for custom AI endpoints.
-    pub endpoint: Option<String>,
+    pub endpoint: Option<Url>,
 
     /// How to talk to `endpoint`. See [`AiEndpointProtocol`].
     #[serde(default)]
@@ -1001,7 +1007,7 @@ pub struct Settings {
     pub update_check: bool,
 
     /// The sync address for atuin.
-    pub sync_address: String,
+    pub sync_address: Url,
 
     /// Sync protocol for authentication. When set to "auto" (default), the protocol
     /// is inferred from sync_address. Set to "hub" to force Hub auth with a custom
@@ -1191,16 +1197,14 @@ impl Settings {
         }
     }
 
-    /// Normalize a URL for comparison by trimming trailing slashes
-    fn normalize_url(url: &str) -> &str {
-        url.trim_end_matches('/')
-    }
-
-    /// Check if a URL matches one of Atuin's official hosted addresses
-    fn is_official_address(url: &str) -> bool {
-        let normalized = Self::normalize_url(url);
-        normalized == Self::normalize_url(DEFAULT_SYNC_ADDRESS)
-            || normalized == Self::normalize_url(DEFAULT_HUB_ENDPOINT)
+    /// Check if a URL matches one of Atuin's official hosted addresses, by
+    /// comparing scheme + host + port (origin). This is robust to trailing
+    /// slashes, default ports, and host-case differences that a string
+    /// comparison would get wrong.
+    fn is_official_address(url: &Url) -> bool {
+        let sync = Url::parse(DEFAULT_SYNC_ADDRESS).expect("DEFAULT_SYNC_ADDRESS is a valid URL");
+        let hub = Url::parse(DEFAULT_HUB_ENDPOINT).expect("DEFAULT_HUB_ENDPOINT is a valid URL");
+        url.origin() == sync.origin() || url.origin() == hub.origin()
     }
 
     /// Returns whether this configuration uses Hub-style sync.
@@ -1224,7 +1228,7 @@ impl Settings {
     /// `endpoint` is the resolved AI endpoint — the `--api-endpoint` flag or
     /// `ai.endpoint` setting, after defaults are applied — which is why it's a
     /// parameter rather than read from `self.ai.endpoint`.
-    pub fn is_hub_ai_endpoint(&self, endpoint: &str) -> bool {
+    pub fn is_hub_ai_endpoint(&self, endpoint: &Url) -> bool {
         match self.ai.endpoint_protocol {
             AiEndpointProtocol::Hub => true,
             AiEndpointProtocol::Oss => false,
@@ -1791,6 +1795,7 @@ mod tests {
     use eyre::Result;
 
     use super::Timezone;
+    use url::Url;
 
     #[test]
     fn can_parse_offset_timezone_spec() -> Result<()> {
@@ -1827,17 +1832,26 @@ mod tests {
         let mut settings = super::Settings::default();
 
         // Auto: official addresses are Hub, anything else is OSS
-        assert!(settings.is_hub_ai_endpoint("https://hub.atuin.sh"));
-        assert!(settings.is_hub_ai_endpoint("https://api.atuin.sh"));
-        assert!(!settings.is_hub_ai_endpoint("https://ai.example.com"));
-        assert!(!settings.is_hub_ai_endpoint("http://localhost:4000"));
+        assert!(settings.is_hub_ai_endpoint(&Url::parse("https://hub.atuin.sh").unwrap()));
+        assert!(settings.is_hub_ai_endpoint(&Url::parse("https://api.atuin.sh").unwrap()));
+        assert!(!settings.is_hub_ai_endpoint(&Url::parse("https://ai.example.com").unwrap()));
+        assert!(!settings.is_hub_ai_endpoint(&Url::parse("http://localhost:4000").unwrap()));
 
         // Explicit settings override the address check
         settings.ai.endpoint_protocol = super::AiEndpointProtocol::Hub;
-        assert!(settings.is_hub_ai_endpoint("http://localhost:4000"));
+        assert!(settings.is_hub_ai_endpoint(&Url::parse("http://localhost:4000").unwrap()));
 
         settings.ai.endpoint_protocol = super::AiEndpointProtocol::Oss;
-        assert!(!settings.is_hub_ai_endpoint("https://hub.atuin.sh"));
+        assert!(!settings.is_hub_ai_endpoint(&Url::parse("https://hub.atuin.sh").unwrap()));
+    }
+
+    #[test]
+    fn default_sync_address_parses_to_url() {
+        let url = Url::parse(super::DEFAULT_SYNC_ADDRESS).unwrap();
+        assert_eq!(
+            url.origin(),
+            Url::parse("https://api.atuin.sh/").unwrap().origin()
+        );
     }
 
     #[test]

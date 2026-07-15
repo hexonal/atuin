@@ -378,6 +378,7 @@ dependencies = [
  "tokio",
  "tracing",
  "typed-builder",
+ "url",
  "uuid",
  "whoami 2.1.1",
 ]
@@ -5966,6 +5967,7 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
+ "serde_derive",
 ]
 
 [[package]]
