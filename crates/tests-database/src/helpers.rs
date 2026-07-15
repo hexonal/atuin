@@ -6,12 +6,20 @@ use sqlx::migrate::MigrateDatabase;
 use url::Url;
 
 fn get_settings(env_uri: Option<String>) -> eyre::Result<DbSettings> {
-    let db_uri = env_uri.unwrap_or_else(|| {
-        let dir = temp_dir();
-        let file = dir.join("atuin_test_db_");
-        let filename = file.to_str().unwrap();
-        format!("sqlite://{filename}")
-    });
+    let db_uri = match env_uri {
+        Some(uri) => uri,
+        None => {
+            let dir = temp_dir();
+            let file = dir.join("atuin_test_db_");
+            // Build a correctly percent-encoded file URL for the temp path,
+            // then reuse its encoded absolute path under the sqlite scheme.
+            // This is Windows-safe (drive letters, backslashes, spaces) unlike
+            // interpolating the raw OS path into the string.
+            let file_url = Url::from_file_path(&file)
+                .map_err(|()| eyre::eyre!("temp dir path is not absolute: {}", file.display()))?;
+            format!("sqlite://{}", file_url.path())
+        }
+    };
 
     let mut url = Url::parse(&db_uri)?;
     let cfg = Config::default();
@@ -73,5 +81,12 @@ mod tests {
         assert!(re.is_match(&settings.db_uri), "{}", &settings.db_uri);
 
         Ok(())
+    }
+
+    #[test]
+    fn test_settings_encodes_spaces_in_temp_path() {
+        // A temp path containing a space must not break URL parsing.
+        let settings = get_settings(Some("sqlite:///tmp/atuin test/db".into())).unwrap();
+        assert!(Url::parse(&settings.db_uri).is_ok(), "{}", &settings.db_uri);
     }
 }
