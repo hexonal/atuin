@@ -269,10 +269,13 @@ async fn request_code(address: &Url) -> Result<CliCodeResponse> {
 async fn verify_code(address: &Url, code: &str) -> Result<CliVerifyResponse> {
     ensure_crypto_provider();
     let mut url = crate::api_url::join_path(address, "auth/cli/verify")?;
-    url.query_pairs_mut().append_pair("code", code);
     let client = reqwest::Client::new();
 
-    debug!("Verifying code with Hub at {address}auth/cli/verify?code=******");
+    // Log the endpoint before the `code` query is appended, so the code stays
+    // out of the logs and the path renders correctly for any base URL.
+    debug!("Verifying code with Hub at {url}?code=******");
+
+    url.query_pairs_mut().append_pair("code", code);
 
     let resp = client
         .post(url)
