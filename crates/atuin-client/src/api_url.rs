@@ -1,7 +1,7 @@
 //! Shared helpers for building request URLs from a typed base [`Url`].
 
 use eyre::{Result, eyre};
-use reqwest::Url;
+use url::Url;
 
 /// Append `path` onto `base`, preserving any path prefix already present on
 /// `base` and percent-encoding each `/`-separated segment of `path`.
