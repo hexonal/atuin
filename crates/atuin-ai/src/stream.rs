@@ -131,7 +131,11 @@ pub(crate) fn create_chat_stream(
 ) -> std::pin::Pin<Box<dyn futures::Stream<Item = Result<StreamFrame>> + Send>> {
     Box::pin(async_stream::stream! {
         ensure_crypto_provider();
-        let endpoint = match hub_address.append("api/cli/chat") {
+        let endpoint = match hub_address
+            .append("api")
+            .and_then(|u| u.append("cli"))
+            .and_then(|u| u.append("chat"))
+        {
             Ok(url) => url,
             Err(e) => {
                 yield Err(e.into());

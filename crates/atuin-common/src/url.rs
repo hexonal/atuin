@@ -11,39 +11,40 @@ pub struct NonSplittableUrlError;
 
 /// Extension methods for [`Url`].
 pub trait UrlExt {
-    /// Append `path` onto this URL as one or more path segments, preserving any
-    /// path prefix already present and percent-encoding each `/`-separated
-    /// segment.
+    /// Append `segment` onto this URL as a **single** percent-encoded path
+    /// segment, preserving any path prefix already present. Chain calls to build
+    /// a multi-segment path: `base.append("api")?.append("v0")?.append("me")?`.
     ///
-    /// Unlike [`Url::join`] — which implements RFC 3986 relative-reference
-    /// resolution — this never treats the base's last path segment as a "file"
-    /// to be replaced. `Url::join` drops the base's final segment when the base
-    /// has no trailing slash, and discards the base path entirely when `path`
-    /// begins with `/`. This method always *appends*, so it round-trips a base
-    /// that is itself hosted under a path prefix:
+    /// The whole argument is one segment: a `/` inside it is percent-encoded
+    /// (to `%2F`) rather than treated as a separator, so an untrusted value can
+    /// never inject extra path segments or traverse the path. `.` and `..`
+    /// segments are inert (they append nothing), so they can't escape the base
+    /// either.
+    ///
+    /// Unlike [`Url::join`] — which does RFC 3986 relative-reference resolution
+    /// — this never replaces the base's last segment or resets to the root, so
+    /// it round-trips a base that is itself hosted under a path prefix:
     ///
     /// ```
     /// use atuin_common::url::UrlExt;
     ///
     /// let base = url::Url::parse("https://host.example/atuin").unwrap();
-    /// assert_eq!(
-    ///     base.append("api/v0/me").unwrap().as_str(),
-    ///     "https://host.example/atuin/api/v0/me",
-    /// );
     ///
-    /// // `Url::join` would instead drop the `/atuin` prefix:
-    /// assert_eq!(
-    ///     base.join("api/v0/me").unwrap().as_str(),
-    ///     "https://host.example/api/v0/me",
-    /// );
+    /// // One call appends one segment; chain for a multi-segment path.
+    /// let url = base.append("api")?.append("v0")?.append("me")?;
+    /// assert_eq!(url.as_str(), "https://host.example/atuin/api/v0/me");
+    ///
+    /// // A `/` in the argument is encoded — the value stays a single segment:
+    /// assert_eq!(base.append("a/b")?.as_str(), "https://host.example/atuin/a%2Fb");
+    ///
+    /// // `Url::join` would instead drop the `/atuin` prefix entirely:
+    /// assert_eq!(base.join("api").unwrap().as_str(), "https://host.example/api");
+    /// # Ok::<(), atuin_common::url::NonSplittableUrlError>(())
     /// ```
     ///
     /// That prefix case is a supported deployment: the Atuin sync/hub server can
     /// be mounted under a URL path prefix (its `path` setting nests every
     /// route), with clients pointing at e.g. `https://host.example/atuin`.
-    ///
-    /// A leading `/` on `path` is ignored, and empty segments (from a leading,
-    /// trailing, or doubled `/`) are dropped, so a `//` is never produced.
     ///
     /// # Errors
     ///
@@ -51,30 +52,20 @@ pub trait UrlExt {
     /// e.g. `mailto:` or `data:` URLs, which have no hierarchical path to append
     /// to. This mirrors the failure condition of [`Url::path_segments_mut`]; for
     /// any `http` or `https` URL it always succeeds.
-    fn append(&self, path: impl AsRef<str>) -> Result<Url, NonSplittableUrlError>;
+    fn append(&self, segment: impl AsRef<str>) -> Result<Url, NonSplittableUrlError>;
 }
 
 impl UrlExt for Url {
-    fn append(&self, path: impl AsRef<str>) -> Result<Url, NonSplittableUrlError> {
+    fn append(&self, segment: impl AsRef<str>) -> Result<Url, NonSplittableUrlError> {
         let mut url = self.clone();
-        {
-            // `path_segments_mut` is the only fallible step, and it fails
-            // exactly when the URL cannot be a base.
-            let mut segments = url
-                .path_segments_mut()
-                .map_err(|()| NonSplittableUrlError)?;
-
-            // A trailing slash on the base shows up as a trailing empty
-            // segment; drop it so pushing new segments can't produce a `//`.
-            segments.pop_if_empty();
-
-            // Push each non-empty segment individually: `push` percent-encodes
-            // the segment, and skipping empties collapses leading/trailing/
-            // doubled slashes in `path`.
-            for segment in path.as_ref().split('/').filter(|s| !s.is_empty()) {
-                segments.push(segment);
-            }
-        }
+        url.path_segments_mut()
+            .map_err(|()| NonSplittableUrlError)?
+            // A trailing slash on the base is a trailing empty segment; drop it
+            // so appending can't produce a `//`. `push` percent-encodes the
+            // whole segment (including any `/`), so it lands as exactly one
+            // segment.
+            .pop_if_empty()
+            .push(segment.as_ref());
         Ok(url)
     }
 }
@@ -90,48 +81,42 @@ mod tests {
     }
 
     #[rstest]
-    // Host-only base: the common case. Base's normalized path is "/", so the
-    // segments simply append.
-    #[case("https://api.atuin.sh", "api/v0/me", "https://api.atuin.sh/api/v0/me")]
-    #[case("https://api.atuin.sh/", "api/v0/me", "https://api.atuin.sh/api/v0/me")]
-    // Path-prefixed base (the reason this method exists): prefix is preserved
-    // whether or not the base has a trailing slash.
+    // One call appends exactly one segment onto a host-only base.
+    #[case("https://api.atuin.sh", "me", "https://api.atuin.sh/me")]
+    #[case("https://api.atuin.sh/", "me", "https://api.atuin.sh/me")]
+    // A path prefix on the base is preserved, with or without a trailing slash.
+    #[case("https://host.example/atuin", "api", "https://host.example/atuin/api")]
+    #[case("https://host.example/atuin/", "api", "https://host.example/atuin/api")]
+    // The whole argument is ONE segment: `/` is encoded, not a separator — so a
+    // value can't inject extra segments or traverse the path.
+    #[case("https://h.example", "a/b", "https://h.example/a%2Fb")]
     #[case(
-        "https://host.example/atuin",
-        "api/v0/me",
-        "https://host.example/atuin/api/v0/me"
+        "https://h.example/x",
+        "../../etc",
+        "https://h.example/x/..%2F..%2Fetc"
     )]
-    #[case(
-        "https://host.example/atuin/",
-        "api/v0/me",
-        "https://host.example/atuin/api/v0/me"
-    )]
-    #[case(
-        "https://host.example/deep/prefix",
-        "a/b/c",
-        "https://host.example/deep/prefix/a/b/c"
-    )]
-    // A leading slash on `path` is ignored (does NOT reset to the root).
-    #[case("https://host.example/atuin", "/api/v0/me", "https://host.example/atuin/api/v0/me")]
-    // Empty / doubled slashes collapse; no `//` is produced.
-    #[case("https://h.example", "a//b", "https://h.example/a/b")]
-    #[case("https://h.example", "//a/b/", "https://h.example/a/b")]
-    // Each segment is percent-encoded.
-    #[case("https://h.example", "user/john doe", "https://h.example/user/john%20doe")]
-    #[case("https://h.example", "a?b/c#d", "https://h.example/a%3Fb/c%23d")]
+    // Other characters that would break a URL are percent-encoded too.
+    #[case("https://h.example", "john doe", "https://h.example/john%20doe")]
+    #[case("https://h.example", "a?b#c", "https://h.example/a%3Fb%23c")]
     // A port is preserved.
     #[case("https://h.example:8443/x", "y", "https://h.example:8443/x/y")]
-    // `.` and `..` segments are inert — they add nothing and, crucially, can
-    // never escape the base prefix. There is no path traversal: a `..`-laden
-    // path stays firmly under the base.
-    #[case("https://host.example/atuin", "./x", "https://host.example/atuin/x")]
-    #[case(
-        "https://host.example/atuin",
-        "../../etc/passwd",
-        "https://host.example/atuin/etc/passwd"
-    )]
-    fn append_cases(#[case] base: &str, #[case] path: &str, #[case] expected: &str) {
-        assert_eq!(parse(base).append(path).unwrap().as_str(), expected);
+    // A lone `.` or `..` segment is inert — it appends nothing and cannot escape.
+    #[case("https://host.example/atuin", ".", "https://host.example/atuin")]
+    #[case("https://host.example/atuin", "..", "https://host.example/atuin")]
+    fn append_cases(#[case] base: &str, #[case] segment: &str, #[case] expected: &str) {
+        assert_eq!(parse(base).append(segment).unwrap().as_str(), expected);
+    }
+
+    #[test]
+    fn chaining_builds_a_multi_segment_path() {
+        let url = parse("https://host.example/atuin")
+            .append("api")
+            .unwrap()
+            .append("v0")
+            .unwrap()
+            .append("me")
+            .unwrap();
+        assert_eq!(url.as_str(), "https://host.example/atuin/api/v0/me");
     }
 
     #[rstest]
@@ -143,21 +128,12 @@ mod tests {
     }
 
     #[test]
-    fn empty_path_is_a_noop_on_the_segments() {
-        // Appending nothing leaves the (normalized) path unchanged.
-        assert_eq!(
-            parse("https://h.example/atuin").append("").unwrap().as_str(),
-            "https://h.example/atuin"
-        );
-    }
-
-    #[test]
     fn accepts_str_and_string() {
         let base = parse("https://h.example");
-        let owned = String::from("api/v0/me");
+        let owned = String::from("me");
         // Exercises the `impl AsRef<str>` bound for both &str and String.
-        assert_eq!(base.append("api/v0/me").unwrap(), base.append(&owned).unwrap());
-        assert_eq!(base.append(owned).unwrap().as_str(), "https://h.example/api/v0/me");
+        assert_eq!(base.append("me").unwrap(), base.append(&owned).unwrap());
+        assert_eq!(base.append(owned).unwrap().as_str(), "https://h.example/me");
     }
 
     // ---- Property-based invariants ------------------------------------------
@@ -184,17 +160,14 @@ mod tests {
             })
     }
 
-    /// A relative path of 0..4 segments. Segments may contain spaces and other
-    /// characters that must be percent-encoded, but never `/` (the separator we
-    /// test separately) and never a bare `.`/`..` (dot segments are inert — the
-    /// count invariant below assumes each segment appends exactly one, and dot
-    /// segments are pinned by their own `rstest` cases instead).
-    fn rel_path() -> impl Strategy<Value = String> {
-        let segment = "[a-zA-Z0-9 ._~!@-]{1,8}"
+    /// A single path segment which may contain characters that must be encoded
+    /// (spaces, `/`, `?`, `#`, …), but never a bare `.`/`..` (those are inert
+    /// and pinned by their own `rstest` cases).
+    fn segment() -> impl Strategy<Value = String> {
+        "[a-zA-Z0-9 ._~!@/#?-]{1,12}"
             .prop_filter("dot segments are inert (tested separately)", |s| {
                 s != "." && s != ".."
-            });
-        prop::collection::vec(segment, 0..4).prop_map(|segs| segs.join("/"))
+            })
     }
 
     /// The non-empty, still-encoded path segments of a URL.
@@ -205,12 +178,12 @@ mod tests {
     }
 
     proptest! {
-        /// Scheme, host and port are never altered, and the base's path is
-        /// always preserved as a prefix of the result — with exactly the
-        /// path's non-empty segments appended.
+        /// `append` adds exactly one path segment — whatever the argument
+        /// contains, including `/` (which is encoded, never a separator) — and
+        /// never touches scheme/host/port or the existing prefix.
         #[test]
-        fn preserves_origin_and_appends_prefix(base in base_url(), path in rel_path()) {
-            let joined = base.append(&path).unwrap();
+        fn append_adds_exactly_one_segment(base in base_url(), seg in segment()) {
+            let joined = base.append(&seg).unwrap();
 
             prop_assert_eq!(joined.scheme(), base.scheme());
             prop_assert_eq!(joined.host_str(), base.host_str());
@@ -218,33 +191,25 @@ mod tests {
 
             let base_segs = segments(&base);
             let joined_segs = segments(&joined);
-            let appended = path.split('/').filter(|s| !s.is_empty()).count();
-
             prop_assert!(joined_segs.starts_with(&base_segs), "prefix not preserved");
-            prop_assert_eq!(joined_segs.len(), base_segs.len() + appended);
+            prop_assert_eq!(joined_segs.len(), base_segs.len() + 1);
         }
 
-        /// A leading `/` on the path can never change the result.
+        /// The output is always fully encoded — no raw space survives.
         #[test]
-        fn leading_slash_is_irrelevant(base in base_url(), path in rel_path()) {
-            let without = base.append(&path).unwrap();
-            let with = base.append(format!("/{path}")).unwrap();
-            prop_assert_eq!(without, with);
-        }
-
-        /// The output never contains a raw space — every segment is encoded.
-        #[test]
-        fn output_is_always_encoded(base in base_url(), path in rel_path()) {
-            let joined = base.append(&path).unwrap();
+        fn output_is_always_encoded(base in base_url(), seg in segment()) {
+            let joined = base.append(&seg).unwrap();
             prop_assert!(!joined.as_str().contains(' '));
         }
 
-        /// Joining `a/b` in one call equals joining `a` then `b` in two.
+        /// Chaining appends segments in order (simple segments round-trip
+        /// verbatim, since they need no encoding).
         #[test]
-        fn joining_is_associative(base in base_url(), a in "[a-z0-9]{1,8}", b in "[a-z0-9]{1,8}") {
-            let one = base.append(format!("{a}/{b}")).unwrap();
-            let two = base.append(&a).unwrap().append(&b).unwrap();
-            prop_assert_eq!(one, two);
+        fn chaining_appends_in_order(base in base_url(), a in "[a-z0-9]{1,6}", b in "[a-z0-9]{1,6}") {
+            let chained = base.append(&a).unwrap().append(&b).unwrap();
+            let segs = segments(&chained);
+            prop_assert_eq!(&segs[segs.len() - 2], &a);
+            prop_assert_eq!(&segs[segs.len() - 1], &b);
         }
     }
 }

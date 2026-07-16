@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::env;
 use std::time::Duration;
 
-use eyre::{Result, bail, eyre};
+use eyre::{Result, bail};
 use reqwest::{
     Response, StatusCode, Url,
     header::{AUTHORIZATION, HeaderMap, USER_AGENT},
@@ -69,10 +69,7 @@ pub async fn register(
     map.insert("email", email);
     map.insert("password", password);
 
-    let mut url = address.append("user")?;
-    url.path_segments_mut()
-        .map_err(|()| eyre!("invalid address"))?
-        .push(username);
+    let url = address.append("user")?.append(username)?;
     let resp = reqwest::get(url).await?;
 
     if resp.status().is_success() {
@@ -227,7 +224,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn me(&self) -> Result<MeResponse> {
-        let url = self.sync_addr.append("api/v0/me")?;
+        let url = self.sync_addr.append("api")?.append("v0")?.append("me")?;
 
         let resp = self.client.get(url).send().await?;
         let resp = handle_resp_error(resp).await?;
@@ -238,7 +235,11 @@ impl<'a> Client<'a> {
     }
 
     pub async fn delete_store(&self) -> Result<()> {
-        let url = self.sync_addr.append("api/v0/store")?;
+        let url = self
+            .sync_addr
+            .append("api")?
+            .append("v0")?
+            .append("store")?;
 
         let resp = self.client.delete(url).send().await?;
 
@@ -248,7 +249,11 @@ impl<'a> Client<'a> {
     }
 
     pub async fn post_records(&self, records: &[Record<EncryptedData>]) -> Result<()> {
-        let url = self.sync_addr.append("api/v0/record")?;
+        let url = self
+            .sync_addr
+            .append("api")?
+            .append("v0")?
+            .append("record")?;
 
         debug!("uploading {} records to {url}", records.len());
 
@@ -267,7 +272,12 @@ impl<'a> Client<'a> {
     ) -> Result<Vec<Record<EncryptedData>>> {
         debug!("fetching record/s from host {}/{}/{}", host.0, tag, start);
 
-        let mut url = self.sync_addr.append("api/v0/record/next")?;
+        let mut url = self
+            .sync_addr
+            .append("api")?
+            .append("v0")?
+            .append("record")?
+            .append("next")?;
         url.query_pairs_mut()
             .append_pair("host", &host.0.to_string())
             .append_pair("tag", &tag)
@@ -283,7 +293,11 @@ impl<'a> Client<'a> {
     }
 
     pub async fn record_status(&self) -> Result<RecordStatus> {
-        let url = self.sync_addr.append("api/v0/record")?;
+        let url = self
+            .sync_addr
+            .append("api")?
+            .append("v0")?
+            .append("record")?;
 
         let resp = self.client.get(url).send().await?;
         let resp = handle_resp_error(resp).await?;
@@ -318,7 +332,7 @@ impl<'a> Client<'a> {
         current_password: String,
         new_password: String,
     ) -> Result<()> {
-        let url = self.sync_addr.append("account/password")?;
+        let url = self.sync_addr.append("account")?.append("password")?;
 
         let resp = self
             .client

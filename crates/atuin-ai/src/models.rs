@@ -29,7 +29,7 @@ pub(crate) struct ModelList {
 /// server includes feature-flag-gated models only for entitled users.
 pub(crate) async fn fetch_models(endpoint: &reqwest::Url, token: &str) -> Result<ModelList> {
     atuin_common::tls::ensure_crypto_provider();
-    let url = endpoint.append("api/cli/models")?;
+    let url = endpoint.append("api")?.append("cli")?.append("models")?;
 
     let mut request = reqwest::Client::new()
         .get(url)
