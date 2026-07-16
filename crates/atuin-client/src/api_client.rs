@@ -12,6 +12,7 @@ use atuin_common::{
     api::{ATUIN_CARGO_VERSION, ATUIN_HEADER_VERSION, ATUIN_VERSION},
     record::{EncryptedData, HostId, Record, RecordIdx},
     tls::ensure_crypto_provider,
+    url::UrlJoinPathExt,
 };
 use atuin_common::{
     api::{
@@ -68,7 +69,7 @@ pub async fn register(
     map.insert("email", email);
     map.insert("password", password);
 
-    let mut url = crate::api_url::join_path(address, "user")?;
+    let mut url = address.join_path("user")?;
     url.path_segments_mut()
         .map_err(|()| eyre!("invalid address"))?
         .push(username);
@@ -78,7 +79,7 @@ pub async fn register(
         bail!("username already in use");
     }
 
-    let url = crate::api_url::join_path(address, "register")?;
+    let url = address.join_path("register")?;
     let client = reqwest::Client::new();
     let resp = client
         .post(url)
@@ -99,7 +100,7 @@ pub async fn register(
 
 pub async fn login(address: &Url, req: LoginRequest) -> Result<LoginResponse> {
     ensure_crypto_provider();
-    let url = crate::api_url::join_path(address, "login")?;
+    let url = address.join_path("login")?;
     let client = reqwest::Client::new();
 
     let resp = client
@@ -226,7 +227,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn me(&self) -> Result<MeResponse> {
-        let url = crate::api_url::join_path(self.sync_addr, "api/v0/me")?;
+        let url = self.sync_addr.join_path("api/v0/me")?;
 
         let resp = self.client.get(url).send().await?;
         let resp = handle_resp_error(resp).await?;
@@ -237,7 +238,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn delete_store(&self) -> Result<()> {
-        let url = crate::api_url::join_path(self.sync_addr, "api/v0/store")?;
+        let url = self.sync_addr.join_path("api/v0/store")?;
 
         let resp = self.client.delete(url).send().await?;
 
@@ -247,7 +248,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn post_records(&self, records: &[Record<EncryptedData>]) -> Result<()> {
-        let url = crate::api_url::join_path(self.sync_addr, "api/v0/record")?;
+        let url = self.sync_addr.join_path("api/v0/record")?;
 
         debug!("uploading {} records to {url}", records.len());
 
@@ -266,7 +267,7 @@ impl<'a> Client<'a> {
     ) -> Result<Vec<Record<EncryptedData>>> {
         debug!("fetching record/s from host {}/{}/{}", host.0, tag, start);
 
-        let mut url = crate::api_url::join_path(self.sync_addr, "api/v0/record/next")?;
+        let mut url = self.sync_addr.join_path("api/v0/record/next")?;
         url.query_pairs_mut()
             .append_pair("host", &host.0.to_string())
             .append_pair("tag", &tag)
@@ -282,7 +283,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn record_status(&self) -> Result<RecordStatus> {
-        let url = crate::api_url::join_path(self.sync_addr, "api/v0/record")?;
+        let url = self.sync_addr.join_path("api/v0/record")?;
 
         let resp = self.client.get(url).send().await?;
         let resp = handle_resp_error(resp).await?;
@@ -299,7 +300,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn delete(&self) -> Result<()> {
-        let url = crate::api_url::join_path(self.sync_addr, "account")?;
+        let url = self.sync_addr.join_path("account")?;
 
         let resp = self.client.delete(url).send().await?;
 
@@ -317,7 +318,7 @@ impl<'a> Client<'a> {
         current_password: String,
         new_password: String,
     ) -> Result<()> {
-        let url = crate::api_url::join_path(self.sync_addr, "account/password")?;
+        let url = self.sync_addr.join_path("account/password")?;
 
         let resp = self
             .client
