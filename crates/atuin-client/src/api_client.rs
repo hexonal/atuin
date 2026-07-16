@@ -13,6 +13,7 @@ use atuin_common::{
     record::{EncryptedData, HostId, Record, RecordIdx},
     tls::ensure_crypto_provider,
     url::UrlAppendExt,
+    url_path,
 };
 use atuin_common::{
     api::{
@@ -69,14 +70,14 @@ pub async fn register(
     map.insert("email", email);
     map.insert("password", password);
 
-    let url = address.append("user")?.append(username)?;
+    let url = address.append_path(url_path!("user"))?.append(username)?;
     let resp = reqwest::get(url).await?;
 
     if resp.status().is_success() {
         bail!("username already in use");
     }
 
-    let url = address.append("register")?;
+    let url = address.append_path(url_path!("register"))?;
     let client = reqwest::Client::new();
     let resp = client
         .post(url)
@@ -97,7 +98,7 @@ pub async fn register(
 
 pub async fn login(address: &Url, req: LoginRequest) -> Result<LoginResponse> {
     ensure_crypto_provider();
-    let url = address.append("login")?;
+    let url = address.append_path(url_path!("login"))?;
     let client = reqwest::Client::new();
 
     let resp = client
@@ -224,7 +225,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn me(&self) -> Result<MeResponse> {
-        let url = self.sync_addr.append("api")?.append("v0")?.append("me")?;
+        let url = self.sync_addr.append_path(url_path!("api/v0/me"))?;
 
         let resp = self.client.get(url).send().await?;
         let resp = handle_resp_error(resp).await?;
@@ -235,11 +236,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn delete_store(&self) -> Result<()> {
-        let url = self
-            .sync_addr
-            .append("api")?
-            .append("v0")?
-            .append("store")?;
+        let url = self.sync_addr.append_path(url_path!("api/v0/store"))?;
 
         let resp = self.client.delete(url).send().await?;
 
@@ -249,11 +246,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn post_records(&self, records: &[Record<EncryptedData>]) -> Result<()> {
-        let url = self
-            .sync_addr
-            .append("api")?
-            .append("v0")?
-            .append("record")?;
+        let url = self.sync_addr.append_path(url_path!("api/v0/record"))?;
 
         debug!("uploading {} records to {url}", records.len());
 
@@ -274,10 +267,7 @@ impl<'a> Client<'a> {
 
         let mut url = self
             .sync_addr
-            .append("api")?
-            .append("v0")?
-            .append("record")?
-            .append("next")?;
+            .append_path(url_path!("api/v0/record/next"))?;
         url.query_pairs_mut()
             .append_pair("host", &host.0.to_string())
             .append_pair("tag", &tag)
@@ -293,11 +283,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn record_status(&self) -> Result<RecordStatus> {
-        let url = self
-            .sync_addr
-            .append("api")?
-            .append("v0")?
-            .append("record")?;
+        let url = self.sync_addr.append_path(url_path!("api/v0/record"))?;
 
         let resp = self.client.get(url).send().await?;
         let resp = handle_resp_error(resp).await?;
@@ -314,7 +300,7 @@ impl<'a> Client<'a> {
     }
 
     pub async fn delete(&self) -> Result<()> {
-        let url = self.sync_addr.append("account")?;
+        let url = self.sync_addr.append_path(url_path!("account"))?;
 
         let resp = self.client.delete(url).send().await?;
 
@@ -332,7 +318,7 @@ impl<'a> Client<'a> {
         current_password: String,
         new_password: String,
     ) -> Result<()> {
-        let url = self.sync_addr.append("account")?.append("password")?;
+        let url = self.sync_addr.append_path(url_path!("account/password"))?;
 
         let resp = self
             .client

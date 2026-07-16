@@ -10,6 +10,7 @@ use atuin_common::{
     },
     tls::ensure_crypto_provider,
     url::UrlAppendExt,
+    url_path,
 };
 
 use crate::settings::Settings;
@@ -179,7 +180,7 @@ impl AuthClient for LegacyAuthClient {
         _totp_code: Option<&str>,
     ) -> Result<MutateResponse> {
         let client = self.authenticated_client()?;
-        let url = self.address.append("account")?.append("password")?;
+        let url = self.address.append_path(url_path!("account/password"))?;
 
         let resp = client
             .patch(url)
@@ -204,7 +205,7 @@ impl AuthClient for LegacyAuthClient {
         _totp_code: Option<&str>,
     ) -> Result<MutateResponse> {
         let client = self.authenticated_client()?;
-        let url = self.address.append("account")?;
+        let url = self.address.append_path(url_path!("account"))?;
 
         let resp = client
             .delete(url)
@@ -256,7 +257,7 @@ impl AuthClient for HubAuthClient {
         totp_code: Option<&str>,
     ) -> Result<AuthResponse> {
         ensure_crypto_provider();
-        let url = self.address.append("api")?.append("v0")?.append("login")?;
+        let url = self.address.append_path(url_path!("api/v0/login"))?;
         let client = reqwest::Client::new();
 
         let mut body = serde_json::json!({
@@ -304,11 +305,7 @@ impl AuthClient for HubAuthClient {
 
     async fn register(&self, username: &str, email: &str, password: &str) -> Result<AuthResponse> {
         ensure_crypto_provider();
-        let url = self
-            .address
-            .append("api")?
-            .append("v0")?
-            .append("register")?;
+        let url = self.address.append_path(url_path!("api/v0/register"))?;
         let client = reqwest::Client::new();
 
         let resp = client
@@ -364,10 +361,7 @@ impl AuthClient for HubAuthClient {
         ensure_crypto_provider();
         let url = self
             .address
-            .append("api")?
-            .append("v0")?
-            .append("account")?
-            .append("password")?;
+            .append_path(url_path!("api/v0/account/password"))?;
         let client = reqwest::Client::new();
 
         let mut body = serde_json::json!({
@@ -429,11 +423,7 @@ impl AuthClient for HubAuthClient {
         }
 
         ensure_crypto_provider();
-        let url = self
-            .address
-            .append("api")?
-            .append("v0")?
-            .append("account")?;
+        let url = self.address.append_path(url_path!("api/v0/account"))?;
         let client = reqwest::Client::new();
 
         let mut body = serde_json::json!({
