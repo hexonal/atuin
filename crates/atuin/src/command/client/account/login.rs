@@ -157,11 +157,7 @@ impl Cmd {
         Ok(())
     }
 
-    async fn ensure_hub_session(
-        &self,
-        _settings: &Settings,
-        hub_address: &url::Url,
-    ) -> Result<()> {
+    async fn ensure_hub_session(&self, _settings: &Settings, hub_address: &url::Url) -> Result<()> {
         tracing::info!("Authenticating with Atuin Hub...");
 
         let session = atuin_client::hub::HubAuthSession::start(hub_address).await?;

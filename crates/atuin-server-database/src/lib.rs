@@ -45,7 +45,11 @@ pub struct DbSettings {
 
 impl DbSettings {
     pub fn db_type(&self) -> DbType {
-        match url::Url::parse(&self.db_uri).ok().as_ref().map(|u| u.scheme()) {
+        match url::Url::parse(&self.db_uri)
+            .ok()
+            .as_ref()
+            .map(|u| u.scheme())
+        {
             Some("postgres" | "postgresql") => DbType::Postgres,
             Some("sqlite") => DbType::Sqlite,
             _ => DbType::Unknown,
@@ -117,7 +121,10 @@ mod db_type_tests {
     use super::*;
 
     fn settings(uri: &str) -> DbSettings {
-        DbSettings { db_uri: uri.to_string(), read_db_uri: None }
+        DbSettings {
+            db_uri: uri.to_string(),
+            read_db_uri: None,
+        }
     }
 
     #[test]
