@@ -13,9 +13,8 @@ pub struct NonSplittableUrlError;
 /// percent-encoding: an RFC 3986 *unreserved* character (`A-Z a-z 0-9 - . _ ~`)
 /// or a `/` segment separator.
 ///
-/// This is a `const fn` so it can be evaluated at compile time — that is how the
-/// [`append_raw!`](crate::append_raw) macro proves a static path needs no
-/// escaping.
+/// This is a `const fn` so it can run at compile time — that is how
+/// [`UrlPathStr`] validates a static path.
 #[must_use]
 pub const fn is_url_safe_raw_path(path: &str) -> bool {
     let bytes = path.as_bytes();
@@ -30,6 +29,76 @@ pub const fn is_url_safe_raw_path(path: &str) -> bool {
         i += 1;
     }
     true
+}
+
+/// A `'static` URL path proven to contain only characters that need no
+/// percent-encoding (RFC 3986 unreserved characters and `/` separators).
+///
+/// Construct one with the [`url_path!`](crate::url_path) macro, which validates
+/// the literal **at compile time**. Because the only way to obtain a
+/// `UrlPathStr` is through that validated path, [`UrlAppendExt::append_path`]
+/// needs no runtime checks — the guarantee lives in the type.
+///
+/// ```
+/// use atuin_common::url_path;
+/// let path = url_path!("api/v0/me");
+/// assert_eq!(path.as_str(), "api/v0/me");
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct UrlPathStr(&'static str);
+
+impl UrlPathStr {
+    /// Validates `path` and wraps it. Implementation detail of
+    /// [`url_path!`](crate::url_path) — which invokes it in a `const` context so
+    /// invalid characters are a **compile error**. Panics if `path` is not
+    /// URL-safe.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn new(path: &'static str) -> Self {
+        assert!(
+            is_url_safe_raw_path(path),
+            "url_path!: a URL path may contain only unreserved characters and '/'"
+        );
+        Self(path)
+    }
+
+    /// The validated path string.
+    #[must_use]
+    pub const fn as_str(&self) -> &'static str {
+        self.0
+    }
+}
+
+/// Build a [`UrlPathStr`] from a string literal, validating **at compile time**
+/// that it contains only characters that need no percent-encoding (RFC 3986
+/// unreserved characters and `/` separators).
+///
+/// ```
+/// use atuin_common::{url_path, url::UrlAppendExt};
+///
+/// let base = url::Url::parse("https://host.example/atuin").unwrap();
+/// let url = base.append_path(url_path!("api/v0/me")).unwrap();
+/// assert_eq!(url.as_str(), "https://host.example/atuin/api/v0/me");
+/// ```
+///
+/// A path that would need escaping fails to compile:
+///
+/// ```compile_fail
+/// let _ = atuin_common::url_path!("a b");   // space is not URL-safe
+/// ```
+///
+/// A non-literal (runtime string) fails to compile too — only const strings are
+/// accepted:
+///
+/// ```compile_fail
+/// let dynamic = String::from("api");
+/// let _ = atuin_common::url_path!(&dynamic);
+/// ```
+#[macro_export]
+macro_rules! url_path {
+    ($path:literal $(,)?) => {
+        const { $crate::url::UrlPathStr::new($path) }
+    };
 }
 
 /// Extension methods for [`Url`].
@@ -77,24 +146,19 @@ pub trait UrlAppendExt {
     /// any `http` or `https` URL it always succeeds.
     fn append(&self, segment: impl AsRef<str>) -> Result<Url, NonSplittableUrlError>;
 
-    /// Append a fixed, already-URL-safe `path` whose `/` characters are treated
-    /// as segment separators (the argument is **not** percent-encoded).
+    /// Append a fixed, multi-segment [`UrlPathStr`] where `/` characters are
+    /// segment separators. Because the path is compile-time-validated as
+    /// URL-safe, nothing here is percent-encoded — `url_path!("api/v0/me")`
+    /// lands as `/api/v0/me`.
     ///
-    /// This is the multi-segment counterpart to [`append`](UrlAppendExt::append),
-    /// for the hand-written endpoint paths in this codebase — `append_raw("api/v0/me")`
-    /// instead of `append("api")?.append("v0")?.append("me")?`. The `&'static str`
-    /// bound keeps the argument a compile-time constant.
-    ///
-    /// Prefer the [`append_raw!`](crate::append_raw) macro over calling this
-    /// directly: it additionally proves, **at compile time**, that the literal
-    /// contains only characters that need no escaping. This method only
-    /// `debug_assert!`s that (a bad character would otherwise be silently
-    /// percent-encoded).
+    /// This is the multi-segment counterpart to [`append`](UrlAppendExt::append)
+    /// (which takes a single, possibly-dynamic segment and encodes it). Build
+    /// the argument with the [`url_path!`](crate::url_path) macro.
     ///
     /// # Errors
     ///
     /// As [`append`](UrlAppendExt::append).
-    fn append_raw(&self, path: &'static str) -> Result<Url, NonSplittableUrlError>;
+    fn append_path(&self, path: UrlPathStr) -> Result<Url, NonSplittableUrlError>;
 }
 
 impl UrlAppendExt for Url {
@@ -111,74 +175,21 @@ impl UrlAppendExt for Url {
         Ok(url)
     }
 
-    fn append_raw(&self, path: &'static str) -> Result<Url, NonSplittableUrlError> {
-        debug_assert!(
-            is_url_safe_raw_path(path),
-            "append_raw path {path:?} has characters that need URL-encoding; \
-             use append() for a single dynamic segment, or fix the literal"
-        );
+    fn append_path(&self, path: UrlPathStr) -> Result<Url, NonSplittableUrlError> {
         let mut url = self.clone();
         {
             let mut segments = url
                 .path_segments_mut()
                 .map_err(|()| NonSplittableUrlError)?;
             segments.pop_if_empty();
-            // The path is URL-safe, so `push` (which percent-encodes) leaves each
-            // segment untouched — splitting on `/` yields the intended segments.
-            for segment in path.split('/').filter(|s| !s.is_empty()) {
+            // The path is URL-safe by construction, so `push` (which
+            // percent-encodes) leaves each segment untouched.
+            for segment in path.as_str().split('/').filter(|s| !s.is_empty()) {
                 segments.push(segment);
             }
         }
         Ok(url)
     }
-}
-
-/// Append a fixed, URL-safe path (with `/` separators) to a URL, proving **at
-/// compile time** that the literal contains only characters that need no
-/// percent-encoding (RFC 3986 unreserved characters and `/`).
-///
-/// This is the compile-time-checked front door to
-/// [`UrlAppendExt::append_raw`]. Use it for static endpoint paths; use
-/// [`UrlAppendExt::append`] for a single, possibly-dynamic segment.
-///
-/// ```
-/// use atuin_common::append_raw;
-///
-/// let base = url::Url::parse("https://host.example/atuin").unwrap();
-/// let url = append_raw!(base, "api/v0/me").unwrap();
-/// assert_eq!(url.as_str(), "https://host.example/atuin/api/v0/me");
-/// ```
-///
-/// A path that would need escaping fails to compile:
-///
-/// ```compile_fail
-/// use atuin_common::append_raw;
-/// let base = url::Url::parse("https://h").unwrap();
-/// let _ = append_raw!(base, "a b");   // space is not URL-safe
-/// ```
-///
-/// A non-literal (runtime string) fails to compile too — only const strings are
-/// accepted:
-///
-/// ```compile_fail
-/// use atuin_common::append_raw;
-/// let base = url::Url::parse("https://h").unwrap();
-/// let dynamic = String::from("api");
-/// let _ = append_raw!(base, &dynamic);
-/// ```
-#[macro_export]
-macro_rules! append_raw {
-    ($url:expr, $path:literal $(,)?) => {{
-        const {
-            assert!(
-                $crate::url::is_url_safe_raw_path($path),
-                "append_raw!: path may contain only unreserved URL characters and '/'"
-            );
-        }
-        #[allow(unused_imports)]
-        use $crate::url::UrlAppendExt as _;
-        $url.append_raw($path)
-    }};
 }
 
 #[cfg(test)]
@@ -247,7 +258,7 @@ mod tests {
         assert_eq!(base.append(owned).unwrap().as_str(), "https://h.example/me");
     }
 
-    // ---- append_raw / compile-time validator --------------------------------
+    // ---- UrlPathStr / append_path -------------------------------------------
 
     #[rstest]
     // Unreserved characters and `/` are safe.
@@ -265,36 +276,30 @@ mod tests {
     }
 
     #[test]
-    fn validator_evaluates_in_const_context() {
-        // These compile (and pass) only because `is_url_safe_raw_path` is a
-        // `const fn` — the same evaluation the `append_raw!` macro relies on.
-        const { assert!(is_url_safe_raw_path("api/v0/me")) };
-        const { assert!(!is_url_safe_raw_path("a b")) };
+    fn url_path_macro_validates_at_compile_time() {
+        // Only compiles because the validation is a `const fn` evaluated in the
+        // `const` block the macro expands to.
+        let path = url_path!("api/v0/me");
+        assert_eq!(path.as_str(), "api/v0/me");
     }
 
     #[rstest]
     // `/` is a real separator here (not encoded), and the prefix is preserved.
-    #[case("https://api.atuin.sh", "api/v0/me", "https://api.atuin.sh/api/v0/me")]
-    #[case(
-        "https://host.example/atuin",
-        "api/v0/me",
-        "https://host.example/atuin/api/v0/me"
-    )]
-    #[case(
-        "https://host.example/atuin/",
-        "api/v0/me",
-        "https://host.example/atuin/api/v0/me"
-    )]
-    // A leading slash is ignored.
-    #[case("https://h.example", "/api/v0/me", "https://h.example/api/v0/me")]
-    fn append_raw_cases(#[case] base: &str, #[case] path: &'static str, #[case] expected: &str) {
-        assert_eq!(parse(base).append_raw(path).unwrap().as_str(), expected);
+    #[case("https://api.atuin.sh", "https://api.atuin.sh/api/v0/me")]
+    #[case("https://host.example/atuin", "https://host.example/atuin/api/v0/me")]
+    #[case("https://host.example/atuin/", "https://host.example/atuin/api/v0/me")]
+    fn append_path_cases(#[case] base: &str, #[case] expected: &str) {
+        // `url_path!` requires a literal, so the path is fixed across cases.
+        let url = parse(base).append_path(url_path!("api/v0/me")).unwrap();
+        assert_eq!(url.as_str(), expected);
     }
 
     #[test]
-    fn append_raw_macro_validates_and_appends() {
-        let url = crate::append_raw!(parse("https://host.example/atuin"), "api/v0/me").unwrap();
-        assert_eq!(url.as_str(), "https://host.example/atuin/api/v0/me");
+    fn append_path_ignores_a_leading_slash() {
+        let url = parse("https://h.example")
+            .append_path(url_path!("/api/v0/me"))
+            .unwrap();
+        assert_eq!(url.as_str(), "https://h.example/api/v0/me");
     }
 
     // ---- Property-based invariants ------------------------------------------
