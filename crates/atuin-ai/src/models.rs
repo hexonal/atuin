@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use atuin_common::url::UrlExt;
+use atuin_common::url::UrlAppendExt;
 use eyre::{Context, Result};
 use reqwest::header::USER_AGENT;
 use serde::Deserialize;

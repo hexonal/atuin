@@ -19,7 +19,7 @@ use atuin_common::{
         ErrorResponse,
     },
     tls::ensure_crypto_provider,
-    url::UrlExt,
+    url::UrlAppendExt,
 };
 
 use crate::settings::Settings;

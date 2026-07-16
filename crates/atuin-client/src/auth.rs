@@ -9,7 +9,7 @@ use atuin_common::{
         LoginResponse, RegisterResponse,
     },
     tls::ensure_crypto_provider,
-    url::UrlExt,
+    url::UrlAppendExt,
 };
 
 use crate::settings::Settings;

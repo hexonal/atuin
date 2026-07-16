@@ -7,7 +7,7 @@ use atuin_client::settings::AiCapabilities;
 
 use crate::context::history_output_capability_available;
 use atuin_common::tls::ensure_crypto_provider;
-use atuin_common::url::UrlExt;
+use atuin_common::url::UrlAppendExt;
 
 use eventsource_stream::Eventsource;
 use eyre::Result;

@@ -12,7 +12,7 @@ use atuin_common::{
     api::{ATUIN_CARGO_VERSION, ATUIN_HEADER_VERSION, ATUIN_VERSION},
     record::{EncryptedData, HostId, Record, RecordIdx},
     tls::ensure_crypto_provider,
-    url::UrlExt,
+    url::UrlAppendExt,
 };
 use atuin_common::{
     api::{
