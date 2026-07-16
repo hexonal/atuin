@@ -4,13 +4,13 @@ use ::url::Url;
 use thiserror::Error;
 
 /// The URL is a "cannot-be-a-base" URL (e.g. `mailto:` or `data:`) with no
-/// hierarchical path, so [`UrlJoinPathExt::join_path`] has nothing to append to.
+/// hierarchical path, so [`UrlExt::append`] has nothing to append to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("URL cannot be a base: it has no hierarchical path to append segments to")]
 pub struct NonSplittableUrlError;
 
 /// Extension methods for [`Url`].
-pub trait UrlJoinPathExt {
+pub trait UrlExt {
     /// Append `path` onto this URL as one or more path segments, preserving any
     /// path prefix already present and percent-encoding each `/`-separated
     /// segment.
@@ -23,11 +23,11 @@ pub trait UrlJoinPathExt {
     /// that is itself hosted under a path prefix:
     ///
     /// ```
-    /// use atuin_common::url::UrlJoinPathExt;
+    /// use atuin_common::url::UrlExt;
     ///
     /// let base = url::Url::parse("https://host.example/atuin").unwrap();
     /// assert_eq!(
-    ///     base.join_path("api/v0/me").unwrap().as_str(),
+    ///     base.append("api/v0/me").unwrap().as_str(),
     ///     "https://host.example/atuin/api/v0/me",
     /// );
     ///
@@ -51,11 +51,11 @@ pub trait UrlJoinPathExt {
     /// e.g. `mailto:` or `data:` URLs, which have no hierarchical path to append
     /// to. This mirrors the failure condition of [`Url::path_segments_mut`]; for
     /// any `http` or `https` URL it always succeeds.
-    fn join_path(&self, path: impl AsRef<str>) -> Result<Url, NonSplittableUrlError>;
+    fn append(&self, path: impl AsRef<str>) -> Result<Url, NonSplittableUrlError>;
 }
 
-impl UrlJoinPathExt for Url {
-    fn join_path(&self, path: impl AsRef<str>) -> Result<Url, NonSplittableUrlError> {
+impl UrlExt for Url {
+    fn append(&self, path: impl AsRef<str>) -> Result<Url, NonSplittableUrlError> {
         let mut url = self.clone();
         {
             // `path_segments_mut` is the only fallible step, and it fails
@@ -130,8 +130,8 @@ mod tests {
         "../../etc/passwd",
         "https://host.example/atuin/etc/passwd"
     )]
-    fn join_path_cases(#[case] base: &str, #[case] path: &str, #[case] expected: &str) {
-        assert_eq!(parse(base).join_path(path).unwrap().as_str(), expected);
+    fn append_cases(#[case] base: &str, #[case] path: &str, #[case] expected: &str) {
+        assert_eq!(parse(base).append(path).unwrap().as_str(), expected);
     }
 
     #[rstest]
@@ -139,14 +139,14 @@ mod tests {
     #[case("data:text/plain,hello")]
     #[case("tel:+123456789")]
     fn cannot_be_a_base_is_err(#[case] base: &str) {
-        assert_eq!(parse(base).join_path("anything"), Err(NonSplittableUrlError));
+        assert_eq!(parse(base).append("anything"), Err(NonSplittableUrlError));
     }
 
     #[test]
     fn empty_path_is_a_noop_on_the_segments() {
         // Appending nothing leaves the (normalized) path unchanged.
         assert_eq!(
-            parse("https://h.example/atuin").join_path("").unwrap().as_str(),
+            parse("https://h.example/atuin").append("").unwrap().as_str(),
             "https://h.example/atuin"
         );
     }
@@ -156,8 +156,8 @@ mod tests {
         let base = parse("https://h.example");
         let owned = String::from("api/v0/me");
         // Exercises the `impl AsRef<str>` bound for both &str and String.
-        assert_eq!(base.join_path("api/v0/me").unwrap(), base.join_path(&owned).unwrap());
-        assert_eq!(base.join_path(owned).unwrap().as_str(), "https://h.example/api/v0/me");
+        assert_eq!(base.append("api/v0/me").unwrap(), base.append(&owned).unwrap());
+        assert_eq!(base.append(owned).unwrap().as_str(), "https://h.example/api/v0/me");
     }
 
     // ---- Property-based invariants ------------------------------------------
@@ -210,7 +210,7 @@ mod tests {
         /// path's non-empty segments appended.
         #[test]
         fn preserves_origin_and_appends_prefix(base in base_url(), path in rel_path()) {
-            let joined = base.join_path(&path).unwrap();
+            let joined = base.append(&path).unwrap();
 
             prop_assert_eq!(joined.scheme(), base.scheme());
             prop_assert_eq!(joined.host_str(), base.host_str());
@@ -227,23 +227,23 @@ mod tests {
         /// A leading `/` on the path can never change the result.
         #[test]
         fn leading_slash_is_irrelevant(base in base_url(), path in rel_path()) {
-            let without = base.join_path(&path).unwrap();
-            let with = base.join_path(format!("/{path}")).unwrap();
+            let without = base.append(&path).unwrap();
+            let with = base.append(format!("/{path}")).unwrap();
             prop_assert_eq!(without, with);
         }
 
         /// The output never contains a raw space — every segment is encoded.
         #[test]
         fn output_is_always_encoded(base in base_url(), path in rel_path()) {
-            let joined = base.join_path(&path).unwrap();
+            let joined = base.append(&path).unwrap();
             prop_assert!(!joined.as_str().contains(' '));
         }
 
         /// Joining `a/b` in one call equals joining `a` then `b` in two.
         #[test]
         fn joining_is_associative(base in base_url(), a in "[a-z0-9]{1,8}", b in "[a-z0-9]{1,8}") {
-            let one = base.join_path(format!("{a}/{b}")).unwrap();
-            let two = base.join_path(&a).unwrap().join_path(&b).unwrap();
+            let one = base.append(format!("{a}/{b}")).unwrap();
+            let two = base.append(&a).unwrap().append(&b).unwrap();
             prop_assert_eq!(one, two);
         }
     }

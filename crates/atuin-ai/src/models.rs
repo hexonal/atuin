@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use atuin_common::url::UrlJoinPathExt;
+use atuin_common::url::UrlExt;
 use eyre::{Context, Result};
 use reqwest::header::USER_AGENT;
 use serde::Deserialize;
@@ -29,7 +29,7 @@ pub(crate) struct ModelList {
 /// server includes feature-flag-gated models only for entitled users.
 pub(crate) async fn fetch_models(endpoint: &reqwest::Url, token: &str) -> Result<ModelList> {
     atuin_common::tls::ensure_crypto_provider();
-    let url = endpoint.join_path("api/cli/models")?;
+    let url = endpoint.append("api/cli/models")?;
 
     let mut request = reqwest::Client::new()
         .get(url)

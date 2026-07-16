@@ -19,7 +19,7 @@ use atuin_common::{
         ErrorResponse,
     },
     tls::ensure_crypto_provider,
-    url::UrlJoinPathExt,
+    url::UrlExt,
 };
 
 use crate::settings::Settings;
@@ -68,7 +68,7 @@ impl HubAuthSession {
         debug!("Received code from Hub");
 
         let code = code_response.code;
-        let mut auth_url = hub_address.join_path("auth/cli")?;
+        let mut auth_url = hub_address.append("auth/cli")?;
         auth_url.query_pairs_mut().append_pair("code", &code);
 
         Ok(Self {
@@ -189,7 +189,7 @@ pub async fn link_account(hub_address: &Url, cli_token: &str) -> Result<()> {
         .await?
         .ok_or_else(|| eyre::eyre!("Not logged in to Hub - cannot link account"))?;
 
-    let url = hub_address.join_path("api/v0/account/link")?;
+    let url = hub_address.append("api/v0/account/link")?;
 
     debug!("Linking CLI account to Hub at {}", hub_address);
 
@@ -249,7 +249,7 @@ async fn handle_resp_error(resp: reqwest::Response) -> Result<reqwest::Response>
 /// Request a CLI auth code from the Atuin Hub
 async fn request_code(address: &Url) -> Result<CliCodeResponse> {
     ensure_crypto_provider();
-    let url = address.join_path("auth/cli/code")?;
+    let url = address.append("auth/cli/code")?;
     let client = reqwest::Client::new();
 
     debug!("Requesting code from Hub at {url}");
@@ -269,7 +269,7 @@ async fn request_code(address: &Url) -> Result<CliCodeResponse> {
 /// Poll to verify the CLI auth code and get the session token
 async fn verify_code(address: &Url, code: &str) -> Result<CliVerifyResponse> {
     ensure_crypto_provider();
-    let mut url = address.join_path("auth/cli/verify")?;
+    let mut url = address.append("auth/cli/verify")?;
     let client = reqwest::Client::new();
 
     // Log the endpoint before the `code` query is appended, so the code stays

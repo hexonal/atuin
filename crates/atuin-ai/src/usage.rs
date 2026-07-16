@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use atuin_common::url::UrlJoinPathExt;
+use atuin_common::url::UrlExt;
 use eyre::{Context, Result};
 use reqwest::header::USER_AGENT;
 use serde::{Deserialize, Serialize};
@@ -91,7 +91,7 @@ pub(crate) fn cache_key(token: &str) -> String {
 /// chat `done` event, for refreshing without starting a chat.
 pub(crate) async fn fetch_usage(endpoint: &reqwest::Url, token: &str) -> Result<UsageSnapshot> {
     atuin_common::tls::ensure_crypto_provider();
-    let url = endpoint.join_path("api/cli/usage")?;
+    let url = endpoint.append("api/cli/usage")?;
 
     let response = reqwest::Client::new()
         .get(url)
